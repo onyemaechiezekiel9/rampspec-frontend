@@ -13,6 +13,8 @@ import {
   type ReferenceRunResult,
 } from "@/lib/runs/reference";
 import { clearDraft } from "@/lib/runs/draft";
+import { useAnnouncer } from "@/hooks/use-announcer";
+import { announcements } from "@/lib/ui/announce";
 
 const ids = {
   organization: "organization_00000000-0000-4000-8000-000000000001",
@@ -30,6 +32,7 @@ type SubmitState =
 
 export default function SubmitRunPage() {
   const { current: organization } = useOrganization();
+  const { announce } = useAnnouncer();
   const [idempotencyKey] = useState(() => `reviewer-${crypto.randomUUID()}`);
   const [targetOrigin, setTargetOrigin] = useState("");
   const [result, setResult] = useState<ReferenceRunResult>();
@@ -80,6 +83,7 @@ export default function SubmitRunPage() {
     setState("polling");
     setError(undefined);
     setPollingAttempt(0);
+    announce(announcements.polling(0), { politeness: "polite" });
 
     // Cancel any existing polling
     if (abortControllerRef.current) {
@@ -99,13 +103,24 @@ export default function SubmitRunPage() {
           maxDelayMs: 30000,
           backoffMultiplier: 1.5,
           signal: abortControllerRef.current.signal,
-          onAttempt: (attempt) => setPollingAttempt(attempt),
+          onAttempt: (attempt) => {
+            setPollingAttempt(attempt);
+            announce(announcements.polling(attempt), { politeness: "polite" });
+          },
         },
       );
 
       if (pollingResult.isTerminal) {
         setResult(pollingResult.result);
         setState("idle");
+        // Announce completion based on the run state
+        if (pollingResult.result.run.state === "completed") {
+          announce(announcements.completed, { politeness: "assertive" });
+        } else {
+          announce("Reference check completed with errors.", {
+            politeness: "assertive",
+          });
+        }
       } else {
         // Max attempts reached without terminal state
         setState("stale");
@@ -113,6 +128,7 @@ export default function SubmitRunPage() {
         setError(
           "The reference run is still in progress. Please refresh to check for updates.",
         );
+        announce(announcements.stale, { politeness: "assertive" });
       }
     } catch (caught) {
       // Don't set error for intentional aborts (e.g., navigation)
@@ -125,19 +141,23 @@ export default function SubmitRunPage() {
         if (caught.problem.status === 401 || caught.problem.status === 403) {
           setState("unauthorized");
           setError("You don't have permission to access this run.");
+          announce(announcements.unauthorized, { politeness: "assertive" });
         } else {
           setState("idle");
           setError(
             caught.message || "Failed to fetch reference run results.",
           );
+          announce(
+            announcements.error("Failed to fetch reference run results."),
+            { politeness: "assertive" }
+          );
         }
       } else {
         setState("idle");
-        setError(
-          caught instanceof Error
-            ? caught.message
-            : "Failed to fetch reference run results.",
-        );
+        const errorMsg =
+          caught instanceof Error ? caught.message : "Failed to fetch reference run results.";
+        setError(errorMsg);
+        announce(announcements.error(errorMsg), { politeness: "assertive" });
       }
     } finally {
       abortControllerRef.current = null;
@@ -150,6 +170,7 @@ export default function SubmitRunPage() {
     setError(undefined);
     setResult(undefined);
     setPollingAttempt(0);
+    announce(announcements.submitting, { politeness: "polite" });
 
     try {
       const submitResult = await submitReferenceRun(
@@ -166,16 +187,18 @@ export default function SubmitRunPage() {
 
       // Clear draft on successful submission
       clearDraft();
+      announce(announcements.submitted, { politeness: "assertive" });
 
       // Start polling for results
       await startPolling(submitResult.run.id);
     } catch (caught) {
       setState("idle");
-      setError(
+      const errorMsg =
         caught instanceof ApiError
           ? caught.message
-          : "The API could not complete the reference run.",
-      );
+          : "The API could not complete the reference run.";
+      setError(errorMsg);
+      announce(announcements.error(errorMsg), { politeness: "assertive" });
     }
   }
 
