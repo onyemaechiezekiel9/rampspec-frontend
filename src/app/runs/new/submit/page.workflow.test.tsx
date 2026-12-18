@@ -49,3 +49,59 @@ it("renders backend results, clears them on edit, and separates new targets from
   fireEvent.click(screen.getByRole("button", { name: "Run reference check" }));
   await waitFor(() => expect(post).toHaveBeenCalledTimes(3)); expect(post.mock.calls[2][2]).toBe(secondKey);
 });
+
+it("moves focus to error summary on submission error", async () => {
+  post.mockRejectedValue(new ApiError({ status: 400, title: "Bad request", detail: "Target origin is not approved", type: "about:blank" }));
+  render(<Page />);
+  const field = screen.getByLabelText("Target origin");
+  fireEvent.change(field, { target: { value: "https://anchor.example" } });
+  fireEvent.click(screen.getByRole("button", { name: "Run reference check" }));
+  const alert = await screen.findByRole("alert");
+  expect(document.activeElement).toBe(alert);
+});
+
+it("returns focus to field when field-specific error occurs", async () => {
+  post.mockRejectedValue(new ApiError({ status: 400, title: "Bad request", detail: "Target origin is not valid", type: "about:blank" }));
+  render(<Page />);
+  const field = screen.getByLabelText("Target origin") as HTMLInputElement;
+  fireEvent.change(field, { target: { value: "https://anchor.example" } });
+  fireEvent.click(screen.getByRole("button", { name: "Run reference check" }));
+  await screen.findByRole("alert");
+  await waitFor(() => {
+    expect(document.activeElement).toBe(field);
+  });
+});
+
+it("clears error on field edit after validation failure", async () => {
+  post.mockRejectedValue(new ApiError({ status: 400, title: "Bad request", detail: "Target origin is not approved", type: "about:blank" }));
+  render(<Page />);
+  const field = screen.getByLabelText("Target origin");
+  fireEvent.change(field, { target: { value: "https://anchor.example" } });
+  fireEvent.click(screen.getByRole("button", { name: "Run reference check" }));
+  await screen.findByRole("alert");
+  expect(screen.getByText("Target origin is not approved")).toBeTruthy();
+  fireEvent.change(field, { target: { value: "https://other.example" } });
+  expect(screen.queryByText("Target origin is not approved")).toBeNull();
+});
+
+it("maintains focus behavior through timeout errors", async () => {
+  post.mockRejectedValue(new ApiError({ status: 504, title: "Gateway timeout", detail: "The request timed out", type: "about:blank" }));
+  render(<Page />);
+  const field = screen.getByLabelText("Target origin");
+  fireEvent.change(field, { target: { value: "https://anchor.example" } });
+  fireEvent.click(screen.getByRole("button", { name: "Run reference check" }));
+  const alert = await screen.findByRole("alert");
+  expect(document.activeElement).toBe(alert);
+  expect(screen.getByText("Gateway timeout")).toBeTruthy();
+});
+
+it("handles authorization errors with proper focus management", async () => {
+  post.mockRejectedValue(new ApiError({ status: 403, title: "Forbidden", detail: "Insufficient permissions", type: "about:blank" }));
+  render(<Page />);
+  const field = screen.getByLabelText("Target origin");
+  fireEvent.change(field, { target: { value: "https://anchor.example" } });
+  fireEvent.click(screen.getByRole("button", { name: "Run reference check" }));
+  const alert = await screen.findByRole("alert");
+  expect(document.activeElement).toBe(alert);
+  expect(screen.getByText("Forbidden")).toBeTruthy();
+});

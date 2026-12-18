@@ -42,6 +42,8 @@ export default function SubmitRunPage() {
   
   const abortControllerRef = useRef<AbortController | null>(null);
   const currentOrgRef = useRef(ids.organization);
+  const errorSummaryRef = useRef<HTMLDivElement>(null);
+  const targetOriginFieldRef = useRef<HTMLInputElement>(null);
 
   const client = useMemo(
     () =>
@@ -52,6 +54,22 @@ export default function SubmitRunPage() {
       }),
     [],
   );
+
+  // Move focus to error summary when an error appears
+  useEffect(() => {
+    if (error && errorSummaryRef.current) {
+      errorSummaryRef.current.focus();
+    }
+  }, [error]);
+
+  // Clear error when field is edited after validation failure
+  const handleTargetOriginChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    setTargetOrigin(event.target.value);
+    // Clear error only if it's a backend validation error (not a client-side validation)
+    if (error && state === "idle") {
+      setError(undefined);
+    }
+  };
 
   // Cleanup polling on unmount or org change
   useEffect(() => {
@@ -198,6 +216,14 @@ export default function SubmitRunPage() {
           ? caught.message
           : "The API could not complete the reference run.";
       setError(errorMsg);
+      
+      // If this is a field-specific validation error, focus on the field
+      if (caught instanceof ApiError && caught.message.includes("origin")) {
+        if (targetOriginFieldRef.current) {
+          setTimeout(() => targetOriginFieldRef.current?.focus(), 0);
+        }
+      }
+      
       announce(announcements.error(errorMsg), { politeness: "assertive" });
     }
   }
@@ -224,9 +250,10 @@ export default function SubmitRunPage() {
             id="target-origin"
             type="url"
             required
+            ref={targetOriginFieldRef}
             value={targetOrigin}
             placeholder="https://approved-anchor.example"
-            onChange={(event) => setTargetOrigin(event.target.value)}
+            onChange={handleTargetOriginChange}
             disabled={isLoading}
             className="mt-2 w-full rounded-md border border-line bg-surface px-3 py-2 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-cyan-100 disabled:opacity-50"
           />
@@ -245,8 +272,10 @@ export default function SubmitRunPage() {
 
           {error && (
             <div
+              ref={errorSummaryRef}
               role="alert"
-              className="mt-5 flex gap-3 rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+              tabIndex={-1}
+              className="mt-5 flex gap-3 rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-800 focus:outline-none focus:ring-2 focus:ring-accent"
             >
               <AlertCircle className="mt-0.5 shrink-0" size={17} />
               <span>{error}</span>
